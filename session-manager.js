@@ -114,6 +114,13 @@ async function connectOnce(session) {
       .catch(error => session.logger.error({ error, sessionId: session.id }, 'Multi-session participant handler failed'));
   });
   socket.ev.on('connection.update', update => {
+    if (session.resolvePairingReady && (update.connection === 'connecting' || update.qr)) {
+      session.resolvePairingReady(true);
+    }
+    if (update.connection === 'close' && session.rejectPairingReady) {
+      const code = update.lastDisconnect?.error?.output?.statusCode;
+      session.rejectPairingReady(new Error(`اتصال واتساپ پیش از آماده‌شدن قطع شد (کد ${code || 'نامشخص'}). / WhatsApp disconnected before pairing was ready (code ${code || 'unknown'}).`));
+    }
     if (update.connection === 'open') {
       session.status = 'online';
       session.connectedAt = new Date().toISOString();
@@ -174,18 +181,45 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
   sessions.set(session.id, session);
   await persist();
   try {
+    let resolvePairingReady;
+  let rejectPairingReady;
+  let pairingReadySettled = false;
+  session.pairingReady = new Promise((resolve, reject) => {
+    resolvePairingReady = value => {
+      if (pairingReadySettled) return;
+      pairingReadySettled = true;
+      resolve(value);
+    };
+    rejectPairingReady = error => {
+      if (pairingReadySettled) return;
+      pairingReadySettled = true;
+      reject(error);
+    };
+  });
+  session.resolvePairingReady = resolvePairingReady;
+  session.rejectPairingReady = rejectPairingReady;
+  const pairingReadyTimeout = setTimeout(() => {
+    rejectPairingReady(new Error('اتصال واتساپ برای درخواست کد آماده نشد. / WhatsApp socket did not become ready for pairing.'));
+  }, 20000);
+  try {
     const result = await connect(session);
-    await new Promise(resolve => setTimeout(resolve, 1500));
     if (result.auth.state.creds.registered || session.socket?.user) {
       return { session: publicSession(session), pairingCode: null, message: 'این شماره از قبل متصل است. / This number is already linked.' };
     }
+    await session.pairingReady;
     const pairingCode = await result.socket.requestPairingCode(phoneNumber);
     return { session: publicSession(session), pairingCode, message: 'کد را فقط در بخش Linked devices واتساپ وارد کن. / Enter the code only in WhatsApp Linked devices.' };
   } catch (error) {
+    session.closing = true;
+    try { session.socket?.end(error); } catch {}
     sessions.delete(session.id);
     await fs.rm(path.join(ROOT, session.id), { recursive: true, force: true }).catch(() => {});
     await persist();
     throw error;
+  } finally {
+    clearTimeout(pairingReadyTimeout);
+    session.resolvePairingReady = null;
+    session.rejectPairingReady = null;
   }
 }
 
