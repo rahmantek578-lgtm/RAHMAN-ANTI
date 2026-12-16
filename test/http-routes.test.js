@@ -22,21 +22,21 @@ function response() {
   };
 }
 
-test('home route redirects once to the WhatsApp pairing page', () => {
+test('home route redirects once to the control center', () => {
   const res = response();
   const handled = handlePublicRoute({ method: 'GET', url: '/' }, res, () => ({}));
   assert.equal(handled, true);
   assert.equal(res.statusCode, 302);
-  assert.equal(res.headers.location, '/pair');
+  assert.equal(res.headers.location, '/admin');
   assert.equal(res.writes, 1);
   assert.equal(res.body, '');
 });
 
-test('index path with query strings also redirects to pairing', () => {
+test('index path with query strings also redirects to the control center', () => {
   const res = response();
   handlePublicRoute({ method: 'GET', url: '/index.html?source=test' }, res, () => ({}));
   assert.equal(res.statusCode, 302);
-  assert.equal(res.headers.location, '/pair');
+  assert.equal(res.headers.location, '/admin');
   assert.equal(res.writes, 1);
 });
 
