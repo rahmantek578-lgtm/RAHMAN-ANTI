@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: rahman-anti
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MODE
+        value: private
+      - key: PREFIX
+        value: "."
+      - key: OWNER_NAME
+        value: RAIS RAHMAN
+      - key: OWNER_NUMBER
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: SESSION_DIR
+        value: /tmp/rahman-anti/session
+      - key: SESSIONS_DIR
+        value: /tmp/rahman-anti/sessions
+      - key: SESSIONS_FILE
+        value: /tmp/rahman-anti/data/sessions.json
+      - key: SETTINGS_FILE
+        value: /tmp/rahman-anti/data/group-settings.json
+      - key: BOT_SETTINGS_FILE
+        value: /tmp/rahman-anti/data/bot-settings.json
