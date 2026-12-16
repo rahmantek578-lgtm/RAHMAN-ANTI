@@ -62,8 +62,70 @@ label{display:block;font-weight:700;font-size:12px;margin:0 0 8px}.phonewrap{pos
 </div>
 <script>
 const $=id=>document.getElementById(id);
+const CODE_LIFETIME=30;
+let activeSessionId=null, countdownTimer=null, statusTimer=null, remaining=CODE_LIFETIME, requestBusy=false;
 function digits(value){return value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^0-9]/g,'').slice(0,15)}
 $('phone').addEventListener('input',()=>{$('phone').value=digits($('phone').value)});
+function stopTimers(){if(countdownTimer)clearInterval(countdownTimer);if(statusTimer)clearInterval(statusTimer);countdownTimer=null;statusTimer=null}
+function showConnected(){
+ stopTimers();
+ const box=$('codeBox');box.replaceChildren();
+ const message=document.createElement('div');message.textContent='✅ واتساپ با موفقیت وصل شد. / WhatsApp connected successfully.';box.append(message);
+ const state=document.createElement('strong');state.style.letterSpacing='1px';state.textContent='CONNECTED';box.append(state);
+}
+function renderCode(code,messageText){
+ const box=$('codeBox');box.replaceChildren();
+ const message=document.createElement('div');message.textContent=messageText||'کد را در واتساپ وارد کن. / Enter this code in WhatsApp.';box.append(message);
+ const value=document.createElement('strong');value.textContent=code;box.append(value);
+ const copy=document.createElement('button');copy.type='button';copy.className='copy';copy.textContent='کپی کد / Copy code';
+ copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code);copy.textContent='کپی شد / Copied'}catch{copy.textContent='کد را دستی انتخاب کنید / Select code manually'}});
+ box.append(copy);
+ const timer=document.createElement('div');timer.id='codeCountdown';timer.style.marginTop='8px';timer.style.color='#f3c36d';box.append(timer);
+ startCountdown();
+}
+function startCountdown(){
+ if(countdownTimer)clearInterval(countdownTimer);
+ remaining=CODE_LIFETIME;
+ const update=()=>{const el=$('codeCountdown');if(el)el.textContent='درخواست کد تازه در '+remaining+' ثانیه / New code in '+remaining+'s';};
+ update();
+ countdownTimer=setInterval(async()=>{
+  remaining-=1;update();
+  if(remaining<=0){clearInterval(countdownTimer);countdownTimer=null;await requestFreshCode()}
+ },1000);
+}
+async function requestFreshCode(){
+ if(!activeSessionId||requestBusy)return;
+ requestBusy=true;
+ const box=$('codeBox');
+ const old=box.querySelector('strong');
+ const previous=old?.textContent||'';
+ const label=document.createElement('div');label.textContent='زمان کد قبلی تمام شد؛ کد تازه درخواست می‌شود... / Refreshing expired code...';box.append(label);
+ try{
+  const response=await fetch('/pair/api/refresh',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({sessionId:activeSessionId})});
+  const data=await response.json().catch(()=>({error:'پاسخ سرور قابل خواندن نیست. / Invalid server response.'}));
+  if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  if(data.connected){showConnected();return}
+  if(data.pairingCode)renderCode(data.pairingCode,data.message||'کد تازه صادر شد. / A fresh code was issued.');
+ }catch(error){
+  label.textContent='خطا در دریافت کد تازه: '+error.message+' / تلاش دوباره تا ۳۰ ثانیه دیگر.';
+  if(previous){const oldCode=document.createElement('strong');oldCode.textContent=previous;box.append(oldCode)}
+  remaining=CODE_LIFETIME;
+  const timer=document.createElement('div');timer.id='codeCountdown';timer.style.marginTop='8px';timer.style.color='#f3c36d';box.append(timer);
+  startCountdown();
+ }finally{requestBusy=false}
+}
+async function checkConnection(){
+ if(!activeSessionId)return;
+ try{
+  const response=await fetch('/pair/api/status?sessionId='+encodeURIComponent(activeSessionId),{cache:'no-store'});
+  if(!response.ok)return;
+  const data=await response.json();
+  if(data.connected||data.session?.status==='online'){showConnected();return}
+  if(data.session?.status==='offline'||data.session?.status==='loggedOut'){
+   stopTimers();$('codeBox').textContent='اتصال موقتاً قطع شد؛ دوباره درخواست کد کن. / Connection stopped; request a new code.';
+  }
+ }catch{}
+}
 async function refreshStatus(){
  try{
   const response=await fetch('/health',{cache:'no-store'});
@@ -82,20 +144,21 @@ refreshStatus();
 $('generate').addEventListener('click',async()=>{
  const phoneNumber=digits($('phone').value),box=$('codeBox'),button=$('generate');
  if(phoneNumber.length<8){box.textContent='شماره را با کد کشور و حداقل ۸ رقم وارد کنید. / Enter a valid number including country code.';return}
- button.disabled=true;button.textContent='در حال درخواست... / Requesting...';
+ stopTimers();activeSessionId=null;button.disabled=true;button.textContent='در حال درخواست... / Requesting...';
  box.textContent='درخواست اتصال در حال بررسی است. / Your pairing request is being processed.';
  try{
   const response=await fetch('/pair/api/create',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({phoneNumber})});
   const data=await response.json().catch(()=>({error:'پاسخ سرور قابل خواندن نیست. / Invalid server response.'}));
   if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
-  box.replaceChildren();
-  const message=document.createElement('div');message.textContent=data.message||'درخواست انجام شد. / Request completed.';box.append(message);
-  if(data.pairingCode){
-   const code=document.createElement('strong');code.textContent=data.pairingCode;box.append(code);
-   const copy=document.createElement('button');copy.type='button';copy.className='copy';copy.textContent='کپی کد / Copy code';
-   copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(data.pairingCode);copy.textContent='کپی شد / Copied'}catch{copy.textContent='کد را دستی انتخاب کنید / Select code manually'}});
-   box.append(copy);
-  }else if(data.session){const status=document.createElement('div');status.textContent='وضعیت نشست / Session: '+data.session.status;box.append(status)}
+  activeSessionId=data.session?.id||null;
+  if(data.pairingCode&&activeSessionId){
+   renderCode(data.pairingCode,data.message||'کد را در واتساپ وارد کن. / Enter the code in WhatsApp.');
+   statusTimer=setInterval(checkConnection,3000);
+  }else if(data.session?.status==='online'||data.session?.status==='connected'){showConnected()}
+  else{
+   box.textContent=data.message||'نشست ساخته شد اما کد دریافت نشد. / Session created, but no code was returned.';
+   if(activeSessionId)statusTimer=setInterval(checkConnection,3000);
+  }
  }catch(error){box.textContent='خطا / Error: '+error.message}
  finally{button.disabled=false;button.textContent='دریافت کد اتصال / Get pairing code'}
 });
