@@ -4,7 +4,7 @@ WORKDIR /app
 
 # ffmpeg is needed to convert short videos into animated WhatsApp stickers.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg git \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
