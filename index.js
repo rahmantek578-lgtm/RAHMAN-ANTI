@@ -73,7 +73,9 @@ function startHealthServer() {
       (message, session) => sessionContext.run(session, () => handleMessage(message)),
       (sessionSocket, update, session) => sessionContext.run(session, () => moderation.handleParticipantsUpdate(sessionSocket, update, session.id)),
       logger
-    )
+    ),
+    refreshPairingCode: id => sessionManager.refreshPairingCode(id),
+    getSessionStatus: id => sessionManager.get(id)
   });
   healthServer = http.createServer(async (req, res) => {
     try {
