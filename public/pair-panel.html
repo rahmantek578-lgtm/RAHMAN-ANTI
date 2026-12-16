@@ -104,14 +104,23 @@ async function requestFreshCode(){
   const response=await fetch('/pair/api/refresh',{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({sessionId:activeSessionId})});
   const data=await response.json().catch(()=>({error:'پاسخ سرور قابل خواندن نیست. / Invalid server response.'}));
   if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+  if(data.session?.id)activeSessionId=data.session.id;
   if(data.connected){showConnected();return}
-  if(data.pairingCode)renderCode(data.pairingCode,data.message||'کد تازه صادر شد. / A fresh code was issued.');
+  if(data.pending){
+   if(countdownTimer)clearInterval(countdownTimer);
+   countdownTimer=null;
+   box.replaceChildren();
+   const pending=document.createElement('div');
+   pending.textContent=data.message||'در حال تکمیل اتصال... / Finalizing connection...';
+   box.append(pending);
+   return;
+  }
+  if(data.pairingCode){renderCode(data.pairingCode,data.message||'کد تازه صادر شد. / A fresh code was issued.');return}
+  throw new Error(data.message||'کد تازه دریافت نشد. / No new pairing code was returned.');
  }catch(error){
-  label.textContent='خطا در دریافت کد تازه: '+error.message+' / تلاش دوباره تا ۳۰ ثانیه دیگر.';
-  if(previous){const oldCode=document.createElement('strong');oldCode.textContent=previous;box.append(oldCode)}
-  remaining=CODE_LIFETIME;
-  const timer=document.createElement('div');timer.id='codeCountdown';timer.style.marginTop='8px';timer.style.color='#f3c36d';box.append(timer);
-  startCountdown();
+  stopTimers();
+  activeSessionId=null;
+  box.textContent='کد تازه ساخته نشد: '+error.message+' / برای شروع دوباره، دکمه دریافت کد را بزن.';
  }finally{requestBusy=false}
 }
 async function checkConnection(){
