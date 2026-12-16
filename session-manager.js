@@ -253,6 +253,19 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
   }
 }
 
+async function refreshPairingCode(id) {
+  const session = sessions.get(id);
+  if (!session) throw new Error('نشست اتصال پیدا نشد؛ دوباره شماره را ثبت کن. / Pairing session not found; start again.');
+  if (session.status === 'online' || session.socket?.user || session.auth?.state?.creds?.registered) {
+    return { session: publicSession(session), connected: true, pairingCode: null, message: 'واتساپ متصل شد. / WhatsApp connected.' };
+  }
+  if (session.closing || !session.socket || session.status === 'offline') {
+    throw new Error('اتصال سرور قطع شده؛ دوباره درخواست کد کن. / Pairing connection is no longer active; request a new session.');
+  }
+  const pairingCode = await session.socket.requestPairingCode(session.phoneNumber);
+  return { session: publicSession(session), connected: false, pairingCode, message: 'کد تازه صادر شد؛ کد قبلی را کنار بگذار. / A fresh code was issued; discard the previous code.' };
+}
+
 async function remove(id) {
   const session = sessions.get(id);
   if (!session) return false;
@@ -286,4 +299,4 @@ async function closeAll() {
   }
 }
 
-module.exports = { load, create, remove, list, get, getSession, setMode, getMaxSessions, closeAll };
+module.exports = { load, create, refreshPairingCode, remove, list, get, getSession, setMode, getMaxSessions, closeAll };
