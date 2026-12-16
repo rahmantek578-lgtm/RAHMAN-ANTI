@@ -206,6 +206,12 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
       return { session: publicSession(session), pairingCode: null, message: 'این شماره از قبل متصل است. / This number is already linked.' };
     }
     await session.pairingReady;
+    // The "connecting" event can arrive before the underlying WebSocket is ready.
+    // Give the handshake a short settling period, then verify this socket is still active.
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    if (session.closing || session.socket !== result.socket || session.status === 'offline') {
+      throw new Error('اتصال واتساپ پیش از درخواست کد بسته شد. / WhatsApp socket closed before the pairing-code request.');
+    }
     const pairingCode = await result.socket.requestPairingCode(phoneNumber);
     return { session: publicSession(session), pairingCode, message: 'کد را فقط در بخش Linked devices واتساپ وارد کن. / Enter the code only in WhatsApp Linked devices.' };
   } catch (error) {
