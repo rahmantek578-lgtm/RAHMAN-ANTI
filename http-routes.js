@@ -2,18 +2,12 @@
 
 function handlePublicRoute(req, res, getHealth) {
   let pathname;
-  try {
-    pathname = new URL(req.url || '/', 'http://localhost').pathname;
-  } catch {
-    pathname = '';
-  }
+  try { pathname = new URL(req.url || '/', 'http://localhost').pathname; }
+  catch { pathname = ''; }
 
-  // Open the existing WhatsApp pairing page directly at the service root.
+  // The root opens the professional control center. Pairing remains at /pair.
   if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
-    res.writeHead(302, {
-      location: '/pair',
-      'cache-control': 'no-store'
-    });
+    res.writeHead(302, { location: '/admin', 'cache-control': 'no-store' });
     res.end();
     return true;
   }
