@@ -180,8 +180,7 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
   };
   sessions.set(session.id, session);
   await persist();
-  try {
-    let resolvePairingReady;
+  let resolvePairingReady;
   let rejectPairingReady;
   let pairingReadySettled = false;
   session.pairingReady = new Promise((resolve, reject) => {
