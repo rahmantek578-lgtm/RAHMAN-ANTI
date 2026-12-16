@@ -1,0 +1,40 @@
+{
+  "name": "rahman-anti",
+  "version": "7.1.0",
+  "description": "RAHMAN-ANTI bilingual Persian and English WhatsApp multi-device bot",
+  "main": "./index.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "check": "node --check index.js && for file in *.js test/*.js; do node --check \"$file\" || exit 1; done",
+    "test": "node --test"
+  },
+  "keywords": [
+    "RAHMAN-ANTI",
+    "whatsapp-bot",
+    "persian",
+    "english",
+    "baileys"
+  ],
+  "author": "RAIS RAHMAN",
+  "license": "MIT",
+  "dependencies": {
+    "@whiskeysockets/baileys": "6.7.23",
+    "dotenv": "^16.4.7",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "^0.12.0",
+    "sharp": "^0.35.6"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rahmantek578-lgtm/-RAHMAN-ANTI.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rahmantek578-lgtm/-RAHMAN-ANTI/issues"
+  },
+  "homepage": "https://github.com/rahmantek578-lgtm/-RAHMAN-ANTI#readme"
+}
