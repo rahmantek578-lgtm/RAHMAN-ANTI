@@ -171,7 +171,32 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
   const ownerNumber = phoneNumber;
   if (!/^\d{8,15}$/.test(phoneNumber)) throw new Error('شماره واتساپ باید با کد کشور و ۸ تا ۱۵ رقم باشد. / Enter 8–15 digits including country code.');
   if (sessions.size >= MAX_SESSIONS) throw new Error('ظرفیت اتصال‌ها تکمیل است. / Session capacity reached.');
-  if ([...sessions.values()].some(s => s.phoneNumber === phoneNumber)) throw new Error('این شماره قبلاً اضافه شده است. / This number is already registered.');
+  const existing = [...sessions.values()].find(s => s.phoneNumber === phoneNumber);
+  if (existing) {
+    if (existing.auth?.state?.creds?.registered || existing.socket?.user) {
+      return { session: publicSession(existing), pairingCode: null, message: 'این حساب از قبل متصل است. / This account is already linked.' };
+    }
+    if (existing.socket && existing.status !== 'offline' && !existing.closing) {
+      try {
+        const pairingCode = await existing.socket.requestPairingCode(phoneNumber);
+        return { session: publicSession(existing), pairingCode, message: 'کد تازه ساخته شد؛ آن را فقط در واتساپ خود وارد کن. / A fresh code was generated; enter it only in your own WhatsApp.' };
+      } catch (error) {
+        existing.closing = true;
+        if (existing.reconnectTimer) clearTimeout(existing.reconnectTimer);
+        try { existing.socket?.end(error); } catch {}
+        sessions.delete(existing.id);
+        await fs.rm(path.join(ROOT, existing.id), { recursive: true, force: true }).catch(() => {});
+        await persist();
+      }
+    } else {
+      existing.closing = true;
+      if (existing.reconnectTimer) clearTimeout(existing.reconnectTimer);
+      try { existing.socket?.end(new Error('Replacing stale pairing session')); } catch {}
+      sessions.delete(existing.id);
+      await fs.rm(path.join(ROOT, existing.id), { recursive: true, force: true }).catch(() => {});
+      await persist();
+    }
+  }
   const session = {
     id: randomUUID(), phoneNumber, ownerNumber,
     mode: 'private', createdAt: new Date().toISOString(),
