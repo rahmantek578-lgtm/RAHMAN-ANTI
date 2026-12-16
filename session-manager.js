@@ -172,29 +172,15 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
   if (!/^\d{8,15}$/.test(phoneNumber)) throw new Error('شماره واتساپ باید با کد کشور و ۸ تا ۱۵ رقم باشد. / Enter 8–15 digits including country code.');
   const existing = [...sessions.values()].find(s => s.phoneNumber === phoneNumber);
   if (existing) {
-    if (existing.auth?.state?.creds?.registered || existing.socket?.user) {
+    if (existing.status === 'online' || existing.socket?.user) {
       return { session: publicSession(existing), pairingCode: null, message: 'این حساب از قبل متصل است. / This account is already linked.' };
     }
-    if (existing.socket && existing.status !== 'offline' && !existing.closing) {
-      try {
-        const pairingCode = await existing.socket.requestPairingCode(phoneNumber);
-        return { session: publicSession(existing), pairingCode, message: 'کد تازه ساخته شد؛ آن را فقط در واتساپ خود وارد کن. / A fresh code was generated; enter it only in your own WhatsApp.' };
-      } catch (error) {
-        existing.closing = true;
-        if (existing.reconnectTimer) clearTimeout(existing.reconnectTimer);
-        try { existing.socket?.end(error); } catch {}
-        sessions.delete(existing.id);
-        await fs.rm(path.join(ROOT, existing.id), { recursive: true, force: true }).catch(() => {});
-        await persist();
-      }
-    } else {
-      existing.closing = true;
-      if (existing.reconnectTimer) clearTimeout(existing.reconnectTimer);
-      try { existing.socket?.end(new Error('Replacing stale pairing session')); } catch {}
-      sessions.delete(existing.id);
-      await fs.rm(path.join(ROOT, existing.id), { recursive: true, force: true }).catch(() => {});
-      await persist();
+    if (existing.auth?.state?.creds?.registered) {
+      return { session: publicSession(existing), pairingCode: null, message: 'اتصال در حال تکمیل است؛ چند لحظه صبر کن. / Pairing is being finalized; please wait.' };
     }
+    // Never request a second code on the same socket: Baileys keeps pairing
+    // material in shared auth state until the phone completes registration.
+    await remove(existing.id);
   }
   if (sessions.size >= MAX_SESSIONS) throw new Error('ظرفیت اتصال‌ها تکمیل است. / Session capacity reached.');
   const session = {
@@ -256,14 +242,24 @@ async function create(phoneValue, onMessage, onParticipants, logger) {
 async function refreshPairingCode(id) {
   const session = sessions.get(id);
   if (!session) throw new Error('نشست اتصال پیدا نشد؛ دوباره شماره را ثبت کن. / Pairing session not found; start again.');
-  if (session.status === 'online' || session.socket?.user || session.auth?.state?.creds?.registered) {
+  if (session.status === 'online' || session.socket?.user) {
     return { session: publicSession(session), connected: true, pairingCode: null, message: 'واتساپ متصل شد. / WhatsApp connected.' };
   }
-  if (session.closing || !session.socket || session.status === 'offline') {
-    throw new Error('اتصال سرور قطع شده؛ دوباره درخواست کد کن. / Pairing connection is no longer active; request a new session.');
+  // Once credentials are marked registered, do not replace the socket while
+  // WhatsApp is finishing the companion registration handshake.
+  if (session.auth?.state?.creds?.registered) {
+    return { session: publicSession(session), connected: false, pending: true, pairingCode: null, message: 'درخواست اتصال دریافت شد؛ در حال تکمیل پیوند هستیم. / Pairing is being finalized.' };
   }
-  const pairingCode = await session.socket.requestPairingCode(session.phoneNumber);
-  return { session: publicSession(session), connected: false, pairingCode, message: 'کد تازه صادر شد؛ کد قبلی را کنار بگذار. / A fresh code was issued; discard the previous code.' };
+  if (session.refreshing) {
+    throw new Error('درخواست کد تازه در حال انجام است. / A fresh-code request is already running.');
+  }
+  session.refreshing = true;
+  const { phoneNumber, onMessage, onParticipants, logger } = session;
+  // A new code must use a fresh socket and fresh auth state. Reusing the old
+  // socket overwrites creds.pairingCode and can break delayed pairing replies.
+  await remove(id);
+  const result = await create(phoneNumber, onMessage, onParticipants, logger);
+  return { ...result, connected: false, refreshed: true };
 }
 
 async function remove(id) {
